@@ -478,7 +478,7 @@ func printSummary(w io.Writer, opts Options, patched []string) {
 		fmt.Fprintln(w, "  Restart your MCP client to load the server.")
 	}
 	fmt.Fprintln(w)
-	command, onPath := shellCommand(opts.BinaryPath)
+	command, onPath := ShellCommand(opts.BinaryPath)
 	fmt.Fprintf(w, "  Verify with:  %s doctor\n", command)
 	if !onPath && runtime.GOOS != "windows" {
 		fmt.Fprintln(w)
@@ -489,9 +489,9 @@ func printSummary(w io.Writer, opts Options, patched []string) {
 	fmt.Fprintln(w)
 }
 
-// shellCommand returns what to type to run binaryPath: the bare name when the
+// ShellCommand returns what to type to run binaryPath: the bare name when the
 // shell would resolve it to this same binary, otherwise the full path.
-func shellCommand(binaryPath string) (command string, onPath bool) {
+func ShellCommand(binaryPath string) (command string, onPath bool) {
 	const name = "serverpilot-mcp"
 	if found, err := exec.LookPath(name); err == nil {
 		a, errA := os.Stat(found)

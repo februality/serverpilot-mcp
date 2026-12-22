@@ -28,6 +28,7 @@ func NewDoctor() *cobra.Command {
 func runDoctor() error {
 	fmt.Println("Running diagnostics…")
 	fmt.Println()
+	printUpdateLine(0)
 
 	accts := discoveredAccounts()
 	if len(accts) == 0 {

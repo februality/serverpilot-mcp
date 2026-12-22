@@ -1,5 +1,5 @@
 // Package cli wires the cobra subcommand tree (root, serve, setup, install,
-// uninstall, status, doctor, version). The TTY heuristic in this file
+// uninstall, status, doctor, update, version). The TTY heuristic in this file
 // decides whether bare `serverpilot-mcp` runs the MCP server (pipe) or
 // prints help (terminal) — this prevents MCP clients from accidentally
 // launching the interactive wizard.
@@ -47,6 +47,7 @@ func NewRoot() *cobra.Command {
 	root.AddCommand(NewStatus())
 	root.AddCommand(NewDoctor())
 	root.AddCommand(NewAccounts())
+	root.AddCommand(NewUpdate())
 	return root
 }
 

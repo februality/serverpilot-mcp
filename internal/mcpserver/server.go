@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 
 const (
 	ServerName    = "serverpilot"
-	ServerVersion = "2.3.1"
+	ServerVersion = "2.4.0"
 )
 
 type Deps struct {
@@ -30,6 +31,9 @@ type Deps struct {
 	Resolver  *spapi.SiteResolver
 	SSHPool   *mcsh.Pool
 	SSHOps    *mcsh.Ops
+	// UpdateNotice, if set, returns a one-off message for the model about a
+	// newer release, or "". It is called after each successful tool call.
+	UpdateNotice func() string
 }
 
 // Build wires all dependencies from a loaded config.
@@ -72,11 +76,29 @@ func New(deps *Deps) *server.MCPServer {
 	s := server.NewMCPServer(ServerName, ServerVersion,
 		server.WithInstructions(Instructions(deps.Cfg)),
 		server.WithRecovery(),
+		server.WithToolHandlerMiddleware(withUpdateNotice(deps)),
 	)
 	RegisterAPITools(s, deps)
 	RegisterBootstrapTools(s, deps)
 	RegisterSiteTools(s, deps)
 	return s
+}
+
+// withUpdateNotice appends the update notice as its own content block, so
+// content[0] stays exactly what the tool returned.
+func withUpdateNotice(d *Deps) server.ToolHandlerMiddleware {
+	return func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
+		return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			res, err := next(ctx, req)
+			if err != nil || res == nil || res.IsError || d.UpdateNotice == nil {
+				return res, err
+			}
+			if notice := d.UpdateNotice(); notice != "" {
+				res.Content = append(res.Content, mcp.NewTextContent(notice))
+			}
+			return res, nil
+		}
+	}
 }
 
 // Instructions is the server-level guidance sent in the initialize response.

@@ -12,6 +12,7 @@ import (
 	"github.com/februality/serverpilot-mcp/internal/config"
 	"github.com/februality/serverpilot-mcp/internal/creds"
 	mcsh "github.com/februality/serverpilot-mcp/internal/ssh"
+	"github.com/februality/serverpilot-mcp/internal/update"
 )
 
 const readOnlyEnvVar = "SP_READ_ONLY"
@@ -75,6 +76,7 @@ func NewStatus() *cobra.Command {
 				return nil
 			}
 			printStatusHuman(out)
+			printUpdateLine(update.CheckInterval)
 			return nil
 		},
 	}
