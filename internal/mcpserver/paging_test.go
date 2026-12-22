@@ -149,10 +149,11 @@ func TestSSHStatus_PagesBeforePerUserLookups(t *testing.T) {
 	}
 	users.WriteString(`]}`)
 	var perUser atomic.Int32
+	var fp string
 	d, _ := newTestDeps(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/sshkeys":
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k","sha256_fingerprint":"` + fp + `"}]}`))
 		case r.URL.Path == "/sysusers":
 			_, _ = w.Write([]byte(users.String()))
 		case strings.HasSuffix(r.URL.Path, "/sshkeys"):
@@ -167,6 +168,7 @@ func TestSSHStatus_PagesBeforePerUserLookups(t *testing.T) {
 		}
 	})
 	d.Cfg.SSHKeyName = "k"
+	fp = useLocalKey(t, d)
 
 	_, out := callRaw(t, handleSSHStatus(d), nil)
 	if perUser.Load() != defaultPageLimit {

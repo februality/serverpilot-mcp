@@ -12,11 +12,15 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	xssh "golang.org/x/crypto/ssh"
 )
 
 const opensshMagic = "openssh-key-v1\x00"
@@ -123,25 +127,33 @@ func u32(n uint32) []byte {
 	return b
 }
 
-// EnsureKeyPair loads the keypair from disk if both files exist, otherwise
-// generates a new pair and writes it. Mirrors src/ssh/keygen.ts:ensureSSHKeyPair.
+// EnsureKeyPair loads the private key from disk, or generates a new pair and
+// writes it if there is none. An existing private key is never overwritten,
+// and the returned public key always belongs to it: a stale .pub is ignored
+// and a missing one is written back.
 //
 // File modes: parent dir 0700; private 0600; public 0644.
 func EnsureKeyPair(keyPath, comment string) (*KeyPair, error) {
 	pubPath := keyPath + ".pub"
-	if fileExists(keyPath) && fileExists(pubPath) {
+	if fileExists(keyPath) {
 		priv, err := os.ReadFile(keyPath)
 		if err != nil {
 			return nil, err
 		}
-		pub, err := os.ReadFile(pubPath)
+		signer, err := xssh.ParsePrivateKey(priv)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("parse SSH key %s: %w", keyPath, err)
 		}
-		return &KeyPair{
+		pair := &KeyPair{
 			PrivateKey: string(priv),
-			PublicKey:  strings.TrimRight(string(pub), "\n\r "),
-		}, nil
+			PublicKey:  strings.TrimSpace(string(xssh.MarshalAuthorizedKey(signer.PublicKey()))) + " " + comment,
+		}
+		if !fileExists(pubPath) {
+			if err := os.WriteFile(pubPath, []byte(pair.PublicKey+"\n"), 0o644); err != nil {
+				return nil, err
+			}
+		}
+		return pair, nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
@@ -158,6 +170,33 @@ func EnsureKeyPair(keyPath, comment string) (*KeyPair, error) {
 		return nil, err
 	}
 	return pair, nil
+}
+
+// Fingerprint returns the public key's fingerprint in the form ssh-keygen and
+// ServerPilot use ("SHA256:...").
+func (k *KeyPair) Fingerprint() (string, error) {
+	pub, _, _, _, err := xssh.ParseAuthorizedKey([]byte(k.PublicKey))
+	if err != nil {
+		return "", fmt.Errorf("parse SSH public key: %w", err)
+	}
+	return xssh.FingerprintSHA256(pub), nil
+}
+
+// LocalFingerprint returns the fingerprint of the private key at keyPath (the
+// key that is actually used to log in), or "" if there is no such file.
+func LocalFingerprint(keyPath string) (string, error) {
+	priv, err := os.ReadFile(keyPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	signer, err := xssh.ParsePrivateKey(priv)
+	if err != nil {
+		return "", fmt.Errorf("parse SSH key %s: %w", keyPath, err)
+	}
+	return xssh.FingerprintSHA256(signer.PublicKey()), nil
 }
 
 // KeyPairExists returns true only if both private and public key files exist.

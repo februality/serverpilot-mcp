@@ -69,6 +69,13 @@ type SPSSHKey struct {
 	DateCreated       string `json:"date_created"`
 }
 
+// SPSSHKeyDetail is GET /sshkeys/:id: the key plus every system user it is
+// assigned to.
+type SPSSHKeyDetail struct {
+	SPSSHKey
+	SysUsers []SPSysUser `json:"sysusers"`
+}
+
 type SPActionResponse struct {
 	ActionID string         `json:"actionid"`
 	Data     map[string]any `json:"data"`

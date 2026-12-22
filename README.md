@@ -23,10 +23,10 @@ irm https://raw.githubusercontent.com/februality/serverpilot-mcp/main/install.ps
 After the installer downloads the binary, it launches a setup wizard. Step through it:
 
 1. **Paste your Client ID** when prompted, then **paste your API Key** (input is hidden). The wizard verifies them against the ServerPilot API and prints a server / app count on success. It stores them in your OS keychain (or a `0600` file on headless Linux). If you want to bypass the keychain, hit Ctrl+C and re-run with `SERVERPILOT_CLIENT_ID=... SERVERPILOT_API_KEY=... serverpilot-mcp setup`.
-2. **Confirm SSH key assignment** (default: Yes). The wizard generates an Ed25519 key at `~/.ssh/serverpilot-mcp`, registers it with ServerPilot, and assigns it to every sysuser on your account. Re-running the wizard later is safe — already-assigned users are skipped.
+2. **Confirm SSH key assignment** (default: Yes). The wizard generates an Ed25519 key at `~/.ssh/serverpilot-mcp`, registers it with ServerPilot, and assigns it to every sysuser on your account. Re-running the wizard later is safe — already-assigned users are skipped. Coworkers can share one ServerPilot account: each computer registers its own key.
 3. **Pick which AI tools to patch** from the multi-select list. Detected tools are pre-checked; press space to toggle, enter to confirm. Skip anything you don't want touched.
 4. **Restart your AI tool** (quit and relaunch Claude Code, Cursor, etc.). The 25 tools listed below are now available.
-5. **Verify** with `serverpilot-mcp doctor` — checks credentials, hits the API, and inspects each patched client config.
+5. **Verify** with `serverpilot-mcp doctor` — checks credentials, hits the API, tries a real SSH login on up to three servers, and inspects each patched client config.
 
 If anything looks off, `serverpilot-mcp status` shows what's configured and where, and `serverpilot-mcp setup` is always re-runnable.
 
@@ -192,7 +192,7 @@ Once the wizard is done and your AI tool has been restarted, just talk to it. Be
 | `sp_get_action` | Status of an action returned by a write tool; `wait_seconds` (up to 50) waits server-side until it finishes |
 | `sp_ssh_setup` | Generate the SSH key, register with ServerPilot, assign to sysusers (all, or scoped by `site` / `users`) |
 | `sp_ssh_status` | Show SSH key status (local + remote + per-sysuser); scope with `site` or `server` |
-| `sp_ssh_remove` | Unassign the SSH key from sysusers; optionally delete it from ServerPilot |
+| `sp_ssh_remove` | Unassign this machine's SSH key from sysusers; optionally delete it from ServerPilot. Never touches other keys |
 | `site_exec` | Run a shell command on a site's server as the site's sysuser |
 | `site_read_file` | Read a text file via SFTP; capped at 2000 lines / 40 KB per call, with `offset` paging and `tail` |
 | `site_write_file` | Create or fully replace a file via SFTP (atomic; keeps permissions) |
@@ -212,7 +212,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempote
 ```
 serverpilot-mcp setup                       # Interactive wizard (re-runs are safe)
 serverpilot-mcp status [--json]             # What's configured and where
-serverpilot-mcp doctor                      # Verify creds, API ping, per-client config
+serverpilot-mcp doctor                      # Verify creds, API, SSH login, per-client config
 serverpilot-mcp install --all               # Patch every detected AI tool
 serverpilot-mcp install --client cursor     # Just one
 serverpilot-mcp install --all --dry-run     # Preview diffs without writing
@@ -300,7 +300,7 @@ Environment variables (all optional except credentials):
 | `SERVERPILOT_CLIENT_ID` | — | ServerPilot API client ID (overrides keychain) |
 | `SERVERPILOT_API_KEY` | — | ServerPilot API key (overrides keychain) |
 | `SP_SSH_KEY_PATH` | `~/.ssh/serverpilot-mcp` | SSH private key path |
-| `SP_SSH_KEY_NAME` | `claude-mcp-serverpilot` | Name registered with ServerPilot |
+| `SP_SSH_KEY_NAME` | `serverpilot-mcp` | Name for a newly registered key. If another key already has it, part of the fingerprint is appended. Keys registered under an older name keep working |
 | `SP_KNOWN_HOSTS_PATH` | `~/.ssh/serverpilot-mcp_known_hosts` | TOFU host-key file (separate from your personal `~/.ssh/known_hosts`) |
 | `SP_CACHE_TTL_SECONDS` | `300` | API response cache TTL |
 | `SP_SSH_TIMEOUT_MS` | `30000` | SSH connection timeout |

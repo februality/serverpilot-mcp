@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -292,18 +295,18 @@ func bootstrapSSH(w io.Writer, opts Options, sshkeys *spapi.SSHKeysAPI, sysusers
 	fmt.Fprintf(w, "  ✓ SSH key at %s\n", opts.SSHKeyPath)
 
 	// Register with ServerPilot if missing.
-	spKey, err := sshkeys.FindByName(opts.SSHKeyName)
+	fingerprint, err := pair.Fingerprint()
 	if err != nil {
-		return fmt.Errorf("look up SSH key on ServerPilot: %w", err)
+		return err
 	}
-	if spKey == nil {
-		spKey, err = sshkeys.Create(opts.SSHKeyName, pair.PublicKey)
-		if err != nil {
-			return fmt.Errorf("register SSH key: %w", err)
-		}
-		fmt.Fprintf(w, "  ✓ Registered key %q with ServerPilot (%s)\n", opts.SSHKeyName, spKey.ID)
+	spKey, created, err := sshkeys.EnsureRegistered(opts.SSHKeyName, pair.PublicKey, fingerprint)
+	if err != nil {
+		return fmt.Errorf("register SSH key: %w", err)
+	}
+	if created {
+		fmt.Fprintf(w, "  ✓ Registered key %q with ServerPilot (%s)\n", spKey.Name, spKey.ID)
 	} else {
-		fmt.Fprintf(w, "  ✓ Key %q already registered with ServerPilot (%s)\n", opts.SSHKeyName, spKey.ID)
+		fmt.Fprintf(w, "  ✓ Key %q already registered with ServerPilot (%s)\n", spKey.Name, spKey.ID)
 	}
 
 	// Assign to all sysusers (skip already-assigned).
@@ -475,6 +478,30 @@ func printSummary(w io.Writer, opts Options, patched []string) {
 		fmt.Fprintln(w, "  Restart your MCP client to load the server.")
 	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  Verify with:  serverpilot-mcp doctor")
+	command, onPath := shellCommand(opts.BinaryPath)
+	fmt.Fprintf(w, "  Verify with:  %s doctor\n", command)
+	if !onPath && runtime.GOOS != "windows" {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "  To use the short command `serverpilot-mcp`, add this to your shell profile")
+		fmt.Fprintln(w, "  (~/.zshrc or ~/.bashrc) and open a new terminal:")
+		fmt.Fprintf(w, "    export PATH=\"%s:$PATH\"\n", filepath.Dir(opts.BinaryPath))
+	}
 	fmt.Fprintln(w)
+}
+
+// shellCommand returns what to type to run binaryPath: the bare name when the
+// shell would resolve it to this same binary, otherwise the full path.
+func shellCommand(binaryPath string) (command string, onPath bool) {
+	const name = "serverpilot-mcp"
+	if found, err := exec.LookPath(name); err == nil {
+		a, errA := os.Stat(found)
+		b, errB := os.Stat(binaryPath)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return name, true
+		}
+	}
+	if strings.Contains(binaryPath, " ") {
+		return `"` + binaryPath + `"`, false
+	}
+	return binaryPath, false
 }

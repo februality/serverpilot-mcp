@@ -74,7 +74,7 @@ func TestAccountDefaults(t *testing.T) {
 	if keyPath != "~/.ssh/serverpilot-mcp-acme" {
 		t.Errorf("named keyPath = %q", keyPath)
 	}
-	if keyName != "claude-mcp-serverpilot-acme" {
+	if keyName != "serverpilot-mcp-acme" {
 		t.Errorf("named keyName = %q", keyName)
 	}
 	if kh != "~/.ssh/serverpilot-mcp-acme_known_hosts" {
@@ -102,7 +102,7 @@ func TestLoad_SPAccountShiftsSSHDefaults(t *testing.T) {
 	if !contains(cfg.SSHKeyPath, "serverpilot-mcp-acme") {
 		t.Errorf("SSHKeyPath = %q (missing -acme suffix)", cfg.SSHKeyPath)
 	}
-	if cfg.SSHKeyName != "claude-mcp-serverpilot-acme" {
+	if cfg.SSHKeyName != "serverpilot-mcp-acme" {
 		t.Errorf("SSHKeyName = %q", cfg.SSHKeyName)
 	}
 	if !contains(cfg.KnownHostsPath, "serverpilot-mcp-acme_known_hosts") {
