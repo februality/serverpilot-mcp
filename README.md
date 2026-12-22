@@ -221,8 +221,15 @@ serverpilot-mcp uninstall --all             # Reverse the install
 serverpilot-mcp uninstall --remove-creds    # Also wipe stored credentials
 serverpilot-mcp uninstall --remove-key      # Also delete the local SSH key
 serverpilot-mcp serve                       # Run the MCP stdio server (what clients invoke)
+serverpilot-mcp update                      # Update to the latest release (--check to only look)
 serverpilot-mcp version
 ```
+
+### Updating
+
+Run `serverpilot-mcp update`, then restart your AI tools. It downloads the latest release from GitHub, verifies its checksum, and replaces the binary; credentials, SSH keys and client configs stay as they are. (Versions before 2.4.0 don't have this command: re-run the installer once with `curl -fsSL https://raw.githubusercontent.com/februality/serverpilot-mcp/main/install.sh | sh -s -- --unattended`.)
+
+Updates are never installed on their own. The MCP server asks GitHub for the latest version at most once a day, and if there is a newer one, your AI tool mentions it. `status` and `doctor` show it too. Set `SP_NO_UPDATE_CHECK=1` to turn the check off.
 
 ## Manual configuration
 
@@ -307,6 +314,7 @@ Environment variables (all optional except credentials):
 | `SP_SITE_EXEC_TIMEOUT_MS` | `120000` | `site_exec` default timeout. Pass `timeout: 0` from the tool call to disable. |
 | `SP_TRANSFER_DIR` | `~/Downloads/serverpilot-mcp` | The only local directory `site_download_file` writes into and `site_upload_file` reads from |
 | `SP_INSECURE_DISABLE_HOST_KEY_CHECK` | unset | Set to `1` to bypass host-key verification (testing only — logs a warning) |
+| `SP_NO_UPDATE_CHECK` | unset | Set to `1` to stop the daily check for a newer release |
 | `SP_READ_ONLY` | unset | Set to `1` to hide every write tool (`sp_create_app`, `sp_update_app_runtime`, `sp_update_app_domains`, `sp_set_app_ssl`, `sp_remove_app_ssl`, `sp_create_database`, `sp_delete_database`, `sp_update_db_password`, `sp_ssh_setup`, `sp_ssh_remove`, `site_exec`, `site_write_file`, `site_edit_file`, `site_upload_file`) so the AI tool can read but cannot change anything. `setup` and `install` both accept `--read-only` to bake this into the client config. |
 | `SP_ACCOUNT` | unset | Named ServerPilot account this `serve` process is bound to. Set automatically by `setup --account <name>` / `install --account <name>` in the patched client config — don't set manually unless you know what you're doing. |
 

@@ -35,6 +35,7 @@ func runServe() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	deps := mcpserver.Build(cfg)
+	deps.UpdateNotice = updateNotice(newUpdater())
 	srv := mcpserver.New(deps)
 	return server.ServeStdio(srv)
 }
