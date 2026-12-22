@@ -165,3 +165,51 @@ func TestEnsureKeyPair_RoundTripsThroughDisk(t *testing.T) {
 
 // Sanity: the encoding logic doesn't use any io beyond our injected reader.
 var _ io.Reader = fixedReader(0)
+
+func TestEnsureKeyPair_PublicKeyFollowsPrivateKey(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "id")
+	pair, err := EnsureKeyPair(keyPath, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := pair.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := GenerateKeyPair("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		got, err := EnsureKeyPair(keyPath, "test")
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if fp, _ := got.Fingerprint(); fp != want {
+			t.Errorf("%s: public key fingerprint = %s, want %s", when, fp, want)
+		}
+		if fp, err := LocalFingerprint(keyPath); err != nil || fp != want {
+			t.Errorf("%s: LocalFingerprint = %s, %v; want %s", when, fp, err, want)
+		}
+	}
+	// A stale .pub would register a key the private key can't log in with.
+	if err := os.WriteFile(keyPath+".pub", []byte(other.PublicKey+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("stale .pub")
+	// A missing .pub must not cause the private key to be overwritten.
+	if err := os.Remove(keyPath + ".pub"); err != nil {
+		t.Fatal(err)
+	}
+	check("missing .pub")
+	if !KeyPairExists(keyPath) {
+		t.Error("missing .pub was not restored")
+	}
+}
+
+func TestLocalFingerprint_MissingKey(t *testing.T) {
+	if fp, err := LocalFingerprint(filepath.Join(t.TempDir(), "nope")); err != nil || fp != "" {
+		t.Errorf("fp=%q err=%v, want empty and nil", fp, err)
+	}
+}

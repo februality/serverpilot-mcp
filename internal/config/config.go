@@ -38,7 +38,7 @@ type Config struct {
 
 const (
 	DefaultSSHKeyPath        = "~/.ssh/serverpilot-mcp"
-	DefaultSSHKeyName        = "claude-mcp-serverpilot"
+	DefaultSSHKeyName        = "serverpilot-mcp"
 	DefaultKnownHostsPath    = "~/.ssh/serverpilot-mcp_known_hosts"
 	DefaultCacheTTLSec       = 300
 	DefaultSSHTimeout        = 30000

@@ -51,7 +51,7 @@ func toolSSHStatus() mcp.Tool {
 
 func toolSSHRemove() mcp.Tool {
 	return newTool("sp_ssh_remove", "Remove SSH access", kindIdempotent, false,
-		mcp.WithDescription("Revoke this machine's SSH key from system users (site_* tools stop working for them). With no site or users, revokes it from all. Optionally delete the key from ServerPilot entirely."),
+		mcp.WithDescription("Revoke this machine's SSH key from system users (site_* tools stop working for them). With no site or users, revokes it from all. Optionally delete the key from ServerPilot entirely. Other people's and machines' keys are never touched."),
 		mcp.WithString("site", mcp.Description("Revoke only from the system user that owns this app (app name or domain)")),
 		mcp.WithArray("users",
 			mcp.Description("System user IDs or names to revoke the key from"),
@@ -191,19 +191,18 @@ func handleSSHSetup(d *Deps) server.ToolHandlerFunc {
 		steps = append(steps, fmt.Sprintf("SSH key pair at %s (exists or created)", d.Cfg.SSHKeyPath))
 
 		// Step 2: ensure registered with ServerPilot.
-		spKey, err := d.SSHKeys.FindByName(d.Cfg.SSHKeyName)
+		fingerprint, err := pair.Fingerprint()
 		if err != nil {
 			return errResult(err)
 		}
-		if spKey != nil {
-			steps = append(steps, fmt.Sprintf(`Key "%s" already registered with ServerPilot (ID: %s)`, d.Cfg.SSHKeyName, spKey.ID))
+		spKey, created, err := d.SSHKeys.EnsureRegistered(d.Cfg.SSHKeyName, pair.PublicKey, fingerprint)
+		if err != nil {
+			return errResult(err)
+		}
+		if created {
+			steps = append(steps, fmt.Sprintf(`Key "%s" registered with ServerPilot (ID: %s)`, spKey.Name, spKey.ID))
 		} else {
-			created, err := d.SSHKeys.Create(d.Cfg.SSHKeyName, pair.PublicKey)
-			if err != nil {
-				return errResult(err)
-			}
-			spKey = created
-			steps = append(steps, fmt.Sprintf(`Key "%s" registered with ServerPilot (ID: %s)`, d.Cfg.SSHKeyName, spKey.ID))
+			steps = append(steps, fmt.Sprintf(`Key "%s" already registered with ServerPilot (ID: %s)`, spKey.Name, spKey.ID))
 		}
 
 		// Step 3: assign to sysusers.
@@ -262,6 +261,30 @@ type sshStatus struct {
 	RegisteredWithServerPilot bool            `json:"registeredWithServerPilot"`
 	ServerPilotKeyID          *string         `json:"serverPilotKeyId"`
 	Users                     []sshStatusUser `json:"users,omitempty"`
+	Warning                   string          `json:"warning,omitempty"`
+}
+
+// localKey returns this machine's key as registered with ServerPilot (nil if
+// it isn't) and its fingerprint ("" if there is no key file). Keys are matched
+// by fingerprint, never by name: see SSHKeysAPI.FindByFingerprint.
+func localKey(d *Deps) (*spapi.SPSSHKey, string, error) {
+	fingerprint, err := mcsh.LocalFingerprint(d.Cfg.SSHKeyPath)
+	if err != nil || fingerprint == "" {
+		return nil, "", err
+	}
+	spKey, err := d.SSHKeys.FindByFingerprint(fingerprint)
+	return spKey, fingerprint, err
+}
+
+func notRegisteredWarning(d *Deps) string {
+	fix := "Call sp_ssh_setup to register it"
+	if d.Cfg.ReadOnly {
+		fix = "Ask the person to run `serverpilot-mcp setup` in a terminal"
+		if d.Cfg.Account != "" {
+			fix = fmt.Sprintf("Ask the person to run `serverpilot-mcp setup --account %s` in a terminal", d.Cfg.Account)
+		}
+	}
+	return "This machine's SSH key is not registered with ServerPilot, so site_* tools will be refused. " + fix + "."
 }
 
 // sshStatusMaxLimit keeps one sp_ssh_status page (~90 bytes per user) well
@@ -270,18 +293,19 @@ const sshStatusMaxLimit = 300
 
 func handleSSHStatus(d *Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		spKey, err := d.SSHKeys.FindByName(d.Cfg.SSHKeyName)
+		spKey, fingerprint, err := localKey(d)
 		if err != nil {
 			return errResult(err)
 		}
 		status := sshStatus{
 			KeyName:                   d.Cfg.SSHKeyName,
 			KeyPath:                   d.Cfg.SSHKeyPath,
-			LocalKeyExists:            mcsh.KeyPairExists(d.Cfg.SSHKeyPath),
+			LocalKeyExists:            fingerprint != "",
 			RegisteredWithServerPilot: spKey != nil,
 		}
 		if spKey != nil {
 			id := spKey.ID
+			status.KeyName = spKey.Name
 			status.ServerPilotKeyID = &id
 			var users []spapi.SPSysUser
 			if site := req.GetString("site", ""); site != "" {
@@ -344,6 +368,7 @@ func handleSSHStatus(d *Deps) server.ToolHandlerFunc {
 			}
 			return res, err
 		}
+		status.Warning = notRegisteredWarning(d)
 		return jsonText(status)
 	}
 }
@@ -352,13 +377,15 @@ func handleSSHRemove(d *Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		deleteKey := req.GetBool("delete_key", false)
 
-		spKey, err := d.SSHKeys.FindByName(d.Cfg.SSHKeyName)
+		spKey, _, err := localKey(d)
 		if err != nil {
 			return errResult(err)
 		}
 		if spKey == nil {
 			return mcp.NewToolResultText(
-				fmt.Sprintf(`Key "%s" is not registered with ServerPilot. Nothing to remove.`, d.Cfg.SSHKeyName),
+				fmt.Sprintf(`Key "%s" is not registered with ServerPilot. Nothing to remove. `+
+					`(Only this machine's own key at %s can be removed; a registered key with the same name belongs to another machine.)`,
+					d.Cfg.SSHKeyName, d.Cfg.SSHKeyPath),
 			), nil
 		}
 
@@ -398,7 +425,7 @@ func handleSSHRemove(d *Deps) server.ToolHandlerFunc {
 			if err := d.SSHKeys.Delete(spKey.ID); err != nil {
 				return errResult(err)
 			}
-			steps = append(steps, fmt.Sprintf(`Key "%s" deleted from ServerPilot`, d.Cfg.SSHKeyName))
+			steps = append(steps, fmt.Sprintf(`Key "%s" deleted from ServerPilot`, spKey.Name))
 		}
 		text := "SSH Key Removal\n\n" + strings.Join(steps, "\n")
 		if len(failed) > 0 && len(removed) == 0 && len(notAssigned) == 0 && !deleteKey {

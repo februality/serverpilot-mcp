@@ -201,6 +201,7 @@ func TestSSHSetup_AmbiguousUserNameFailsBeforeAnyChange(t *testing.T) {
 
 func TestSSHSetup_SiteScopesToOwner(t *testing.T) {
 	var assigned []string
+	var fp string
 	d, _ := newTestDeps(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/apps":
@@ -208,7 +209,7 @@ func TestSSHSetup_SiteScopesToOwner(t *testing.T) {
 		case r.URL.Path == "/sysusers/su_1":
 			_, _ = w.Write([]byte(`{"data":{"id":"su_1","name":"alice","serverid":"s1"}}`))
 		case r.URL.Path == "/sshkeys" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"test-key"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"test-key","sha256_fingerprint":"` + fp + `"}]}`))
 		case r.URL.Path == "/sysusers/su_1/sshkeys" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"data":[]}`))
 		case r.URL.Path == "/sysusers/su_1/sshkeys" && r.Method == http.MethodPost:
@@ -218,7 +219,7 @@ func TestSSHSetup_SiteScopesToOwner(t *testing.T) {
 			t.Errorf("unexpected HTTP call: %s %s", r.Method, r.URL.Path)
 		}
 	})
-	d.Cfg.SSHKeyPath = t.TempDir() + "/key"
+	fp = useLocalKey(t, d)
 	d.Cfg.SSHKeyName = "test-key"
 	out := callText(t, handleSSHSetup(d), map[string]any{"site": "https://blog.com"})
 	if len(assigned) != 1 || !strings.HasPrefix(out, "SSH Bootstrap Complete") {
@@ -237,14 +238,15 @@ func TestSetAppSSL_RejectsAutoFalse(t *testing.T) {
 }
 
 func usersFixture(t *testing.T, deleted *[]string) *Deps {
+	var fp string
 	d, _ := newTestDeps(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/sshkeys" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k","sha256_fingerprint":"` + fp + `"}]}`))
 		case r.URL.Path == "/sysusers":
 			_, _ = w.Write([]byte(`{"data":[{"id":"su_1","name":"alice","serverid":"s1"},{"id":"su_2","name":"bob","serverid":"s1"},{"id":"su_3","name":"carol","serverid":"s2"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/sshkeys") && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k","sha256_fingerprint":"` + fp + `"}]}`))
 		case strings.Contains(r.URL.Path, "/sshkeys/") && r.Method == http.MethodDelete:
 			*deleted = append(*deleted, strings.Split(r.URL.Path, "/")[2])
 			_, _ = w.Write([]byte(`{}`))
@@ -253,6 +255,7 @@ func usersFixture(t *testing.T, deleted *[]string) *Deps {
 		}
 	})
 	d.Cfg.SSHKeyName = "k"
+	fp = useLocalKey(t, d)
 	return d
 }
 
@@ -290,14 +293,15 @@ func TestSSHRemove_UsersArgNeverWidensToEveryone(t *testing.T) {
 }
 
 func TestSSHRemove_ReportsPartialFailure(t *testing.T) {
+	var fp string
 	d, _ := newTestDeps(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/sshkeys":
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k","sha256_fingerprint":"` + fp + `"}]}`))
 		case r.URL.Path == "/sysusers":
 			_, _ = w.Write([]byte(`{"data":[{"id":"su_1","name":"alice"},{"id":"su_2","name":"bob"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/sshkeys") && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"key_1","name":"k","sha256_fingerprint":"` + fp + `"}]}`))
 		case r.URL.Path == "/sysusers/su_1/sshkeys/key_1":
 			w.WriteHeader(500)
 		case r.URL.Path == "/sysusers/su_2/sshkeys/key_1":
@@ -307,6 +311,7 @@ func TestSSHRemove_ReportsPartialFailure(t *testing.T) {
 		}
 	})
 	d.Cfg.SSHKeyName = "k"
+	fp = useLocalKey(t, d)
 	res, out := callRaw(t, handleSSHRemove(d), nil)
 	if res.IsError || !strings.Contains(out, "Removed from: bob") || !strings.Contains(out, "Failed: alice") {
 		t.Errorf("got %s", out)

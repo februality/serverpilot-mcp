@@ -108,6 +108,7 @@ func NewUninstall() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				fingerprint, _ := mcsh.LocalFingerprint(path)
 				if mcsh.KeyPairExists(path) {
 					_ = os.Remove(path)
 					_ = os.Remove(path + ".pub")
@@ -115,8 +116,12 @@ func NewUninstall() *cobra.Command {
 				} else {
 					fmt.Printf("  · No SSH key files at %s\n", path)
 				}
-				fmt.Println("  Note: SSH key remains registered with ServerPilot. To remove it server-side,")
-				fmt.Println("        use the sp_ssh_remove tool with delete_key=true.")
+				if fingerprint != "" {
+					fmt.Println("  Note: if this key was registered with ServerPilot, it still is. To remove it there,")
+					fmt.Println("        delete the SSH key with this fingerprint in the ServerPilot control panel")
+					fmt.Println("        (others may have a similar name but belong to someone else):")
+					fmt.Printf("        %s\n", fingerprint)
+				}
 			}
 			fmt.Println()
 			fmt.Println(strings.TrimSpace("Uninstall complete."))
