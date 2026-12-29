@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ type fakeKeychain struct {
 	keyring.Keyring
 	setErr, removeErr error
 	unreadable        bool
+	reads             int
 }
 
 func (f *fakeKeychain) Set(i keyring.Item) error {
@@ -29,6 +31,7 @@ func (f *fakeKeychain) Set(i keyring.Item) error {
 }
 
 func (f *fakeKeychain) Get(k string) (keyring.Item, error) {
+	f.reads++
 	if f.unreadable {
 		return keyring.Item{}, keyring.ErrKeyNotFound
 	}
@@ -51,7 +54,7 @@ func useFakeKeychain(t *testing.T, macOS bool) (*fakeKeychain, *FileStore) {
 	file := &FileStore{path: filepath.Join(t.TempDir(), "credentials.json")}
 	oldKeychain, oldFile, oldMoves := openKeychain, openFile, fileMovesToKeychain
 	t.Cleanup(func() { openKeychain, openFile, fileMovesToKeychain = oldKeychain, oldFile, oldMoves })
-	openKeychain = func() (Store, error) { return &keyringStore{r: kc}, nil }
+	openKeychain = func() (Store, error) { return &keyringStore{r: kc, combined: macOS}, nil }
 	openFile = func() (*FileStore, error) { return file, nil }
 	fileMovesToKeychain = macOS
 	return kc, file
@@ -59,7 +62,7 @@ func useFakeKeychain(t *testing.T, macOS bool) (*fakeKeychain, *FileStore) {
 
 func saveToFile(t *testing.T, f *FileStore, account, id, key string) {
 	t.Helper()
-	if err := saveTo(f, account, id, key); err != nil {
+	if err := setChecked(f, account, Login{id, key}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -209,7 +212,7 @@ func TestOpen_ParallelStartsMoveTheFileOnce(t *testing.T) {
 	kc, file := useFakeKeychain(t, true)
 	saveToFile(t, file, "", "cid", "key")
 	var busy atomic.Bool
-	openKeychain = func() (Store, error) { return &keyringStore{r: &serialKeychain{kc, &busy, t}}, nil }
+	openKeychain = func() (Store, error) { return &keyringStore{r: &serialKeychain{kc, &busy, t}, combined: true}, nil }
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -245,7 +248,83 @@ func TestReleaseFromKeychain_ChangesNothingIfUnreadable(t *testing.T) {
 	}
 	kc.unreadable = true
 	released, err := ReleaseFromKeychain()
-	if keys, _ := kc.Keys(); released || err == nil || len(keys) != 2 || exists(file.path) {
+	if keys, _ := kc.Keys(); released || err == nil || len(keys) != 1 || exists(file.path) {
 		t.Errorf("released=%v err=%v keys=%v file=%v", released, err, keys, exists(file.path))
+	}
+}
+
+// Each macOS keychain item can cost a permission dialog, so a login must be
+// one item and be read once.
+func TestKeychain_OneItemPerLogin(t *testing.T) {
+	kc, _ := useFakeKeychain(t, true)
+	if _, err := Save("acme", "cid", "key"); err != nil {
+		t.Fatal(err)
+	}
+	kc.reads = 0
+	wantCreds(t, "acme", "cid", "key", SourceKeyring)
+	if keys, _ := kc.Keys(); len(keys) != 1 || keys[0] != "acme:login" || kc.reads != 1 {
+		t.Errorf("keys=%v reads=%d", keys, kc.reads)
+	}
+}
+
+func separateItems(kc *fakeKeychain) {
+	_ = kc.Keyring.Set(keyring.Item{Key: "acme:client_id", Data: []byte("cid")})
+	_ = kc.Keyring.Set(keyring.Item{Key: "acme:api_key", Data: []byte("key")})
+}
+
+func TestKeychain_CombinesItemsOfEarlierVersions(t *testing.T) {
+	kc, _ := useFakeKeychain(t, true)
+	separateItems(kc)
+	wantCreds(t, "acme", "cid", "key", SourceKeyring)
+	if keys, _ := kc.Keys(); len(keys) != 1 || keys[0] != "acme:login" {
+		t.Errorf("keys = %v", keys)
+	}
+	wantCreds(t, "acme", "cid", "key", SourceKeyring)
+}
+
+func TestKeychain_KeepsSeparateItemsIfCombiningFails(t *testing.T) {
+	kc, _ := useFakeKeychain(t, true)
+	separateItems(kc)
+	kc.setErr = errors.New("denied")
+	wantCreds(t, "acme", "cid", "key", SourceKeyring)
+	if keys, _ := kc.Keys(); len(keys) != 2 {
+		t.Errorf("keys = %v", keys)
+	}
+}
+
+// The new binary may not delete the items of the old one. They must not count
+// as a second account or win over a login saved later.
+func TestKeychain_LeftoverSeparateItemsAreIgnored(t *testing.T) {
+	kc, _ := useFakeKeychain(t, true)
+	separateItems(kc)
+	kc.removeErr = errors.New("not the owner")
+	if _, err := Save("acme", "cid2", "key2"); err != nil {
+		t.Fatal(err)
+	}
+	wantCreds(t, "acme", "cid2", "key2", SourceKeyring)
+	if accts, _ := ListAccounts(); len(accts) != 1 {
+		t.Errorf("accounts = %q", accts)
+	}
+	if err := Remove("acme"); err == nil {
+		t.Error("leftover login not reported on removal")
+	}
+}
+
+func TestKeychain_OtherSystemsKeepSeparateItems(t *testing.T) {
+	kc, _ := useFakeKeychain(t, false)
+	if _, err := Save("acme", "cid", "key"); err != nil {
+		t.Fatal(err)
+	}
+	wantCreds(t, "acme", "cid", "key", SourceKeyring)
+	if keys, _ := kc.Keys(); len(keys) != 2 {
+		t.Errorf("keys = %v", keys)
+	}
+}
+
+func TestKeychain_DamagedLoginDoesNotLeak(t *testing.T) {
+	kc, _ := useFakeKeychain(t, true)
+	_ = kc.Set(keyring.Item{Key: keyLogin, Data: []byte("s3cret")})
+	if _, err := ResolveAPICredentialsFor(""); err == nil || strings.Contains(err.Error(), "s3") {
+		t.Errorf("err = %v", err)
 	}
 }

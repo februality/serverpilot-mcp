@@ -58,25 +58,25 @@ func accountKey(account, attr string) string {
 // Store is the persistence backend for credentials. Either an OS keychain
 // (preferred) or a permission-restricted JSON file.
 type Store interface {
-	// Get/Set/Delete operate on the legacy unnamed-account slot. Kept for
-	// backwards compatibility with single-account callers.
-	Get(key string) (string, error)
-	Set(key, value string) error
-	Delete(key string) error
+	// Login returns ErrNotFound if nothing is stored for the account.
+	Login(account string) (Login, error)
+	SetLogin(account string, l Login) error
+	DeleteLogin(account string) error
 	Backend() Source // SourceKeyring or SourceFile
-
-	// GetFor/SetFor/DeleteFor are account-namespaced. Passing LegacyAccount
-	// is equivalent to Get/Set/Delete.
-	GetFor(account, attr string) (string, error)
-	SetFor(account, attr, value string) error
-	DeleteFor(account, attr string) error
 
 	// Accounts returns every account with at least one stored attribute.
 	// LegacyAccount ("") is included when the legacy slot has any data.
 	Accounts() ([]string, error)
 }
 
-// ErrNotFound is returned by Store.Get when the requested key is absent.
+// Login is one account's API credentials. A field is empty if only the other
+// one is stored.
+type Login struct {
+	ClientID string `json:"client_id"`
+	APIKey   string `json:"api_key"`
+}
+
+// ErrNotFound means there is no stored credential.
 var ErrNotFound = errors.New("credential not found")
 
 // ErrAccessDenied means the login is stored, but the keychain did not let us
@@ -110,25 +110,18 @@ func ResolveAPICredentialsFor(account string) (*Resolved, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open credentials store: %w", err)
 	}
+	stored, err := store.Login(account)
+	if errors.Is(err, ErrNotFound) {
+		return &Resolved{Source: SourceNotFound}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	if cid == "" {
-		v, err := store.GetFor(account, KeyClientID)
-		if errors.Is(err, ErrNotFound) {
-			return &Resolved{Source: SourceNotFound}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		cid = v
+		cid = stored.ClientID
 	}
 	if key == "" {
-		v, err := store.GetFor(account, KeyAPIKey)
-		if errors.Is(err, ErrNotFound) {
-			return &Resolved{Source: SourceNotFound}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		key = v
+		key = stored.APIKey
 	}
 	if cid == "" || key == "" {
 		return &Resolved{Source: SourceNotFound}, nil

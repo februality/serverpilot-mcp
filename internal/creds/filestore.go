@@ -216,6 +216,34 @@ func (f *FileStore) DeleteFor(account, attr string) error {
 	return f.save(env)
 }
 
+func (f *FileStore) Login(account string) (Login, error) {
+	env, err := f.load()
+	if err != nil {
+		return Login{}, err
+	}
+	var l Login
+	l.ClientID, _ = env.get(account, KeyClientID)
+	l.APIKey, _ = env.get(account, KeyAPIKey)
+	if l == (Login{}) {
+		return l, ErrNotFound
+	}
+	return l, nil
+}
+
+func (f *FileStore) SetLogin(account string, l Login) error {
+	env, err := f.load()
+	if err != nil {
+		return err
+	}
+	env.set(account, KeyClientID, l.ClientID)
+	env.set(account, KeyAPIKey, l.APIKey)
+	return f.save(env)
+}
+
+func (f *FileStore) DeleteLogin(account string) error {
+	return errors.Join(f.DeleteFor(account, KeyClientID), f.DeleteFor(account, KeyAPIKey))
+}
+
 func (f *FileStore) Accounts() ([]string, error) {
 	env, err := f.load()
 	if err != nil {
@@ -239,7 +267,3 @@ func (f *FileStore) Backend() Source { return SourceFile }
 
 // Path returns the on-disk path for diagnostics.
 func (f *FileStore) Path() string { return f.path }
-
-// Ensure the embedded errors.Is contract holds for callers that want to
-// detect "no creds yet" without depending on the package's sentinel.
-var _ = errors.Is
