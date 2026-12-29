@@ -89,12 +89,9 @@ func newAccountsRemove() *cobra.Command {
 			if !yes {
 				return fmt.Errorf("destructive: pass --yes to confirm removing account %q", account)
 			}
-			store, err := creds.Open()
-			if err != nil {
+			if err := creds.Remove(account); err != nil {
 				return err
 			}
-			_ = store.DeleteFor(account, creds.KeyClientID)
-			_ = store.DeleteFor(account, creds.KeyAPIKey)
 			fmt.Printf("  ✓ Removed credentials for %s\n", account)
 			for _, p := range clients.All(account) {
 				changed, err := p.Unpatch()

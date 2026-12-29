@@ -7,7 +7,8 @@
 //  2. OS keychain (macOS Keychain, Windows Credential Manager, Linux
 //     Secret Service) via github.com/99designs/keyring.
 //  3. File fallback at ~/.config/serverpilot-mcp/credentials.json (mode 0600)
-//     for headless Linux / WSL / Docker where no keychain daemon is running.
+//     for headless Linux / WSL / Docker where no keychain daemon is running,
+//     and on macOS when the keychain refuses access.
 //
 // Multi-account model: credentials for named accounts are stored under
 // composite keys ("<account>:client_id", "<account>:api_key"). LegacyAccount
@@ -78,14 +79,10 @@ type Store interface {
 // ErrNotFound is returned by Store.Get when the requested key is absent.
 var ErrNotFound = errors.New("credential not found")
 
-// Open returns the best available Store for this environment. Tries the OS
-// keychain first; falls back to FileStore on systems without one.
-func Open() (Store, error) {
-	if ks, err := openKeyring(); err == nil {
-		return ks, nil
-	}
-	return OpenFile()
-}
+// ErrAccessDenied means the login is stored, but the keychain did not let us
+// read it.
+var ErrAccessDenied = errors.New("the ServerPilot login is saved, but the system keychain did not let serverpilot-mcp read it " +
+	"(locked, or permission denied); run `serverpilot-mcp status` in a terminal and choose Always Allow if asked")
 
 // Resolved is the output of ResolveAPICredentials.
 type Resolved struct {
@@ -115,15 +112,21 @@ func ResolveAPICredentialsFor(account string) (*Resolved, error) {
 	}
 	if cid == "" {
 		v, err := store.GetFor(account, KeyClientID)
-		if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			return &Resolved{Source: SourceNotFound}, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		cid = v
 	}
 	if key == "" {
 		v, err := store.GetFor(account, KeyAPIKey)
-		if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			return &Resolved{Source: SourceNotFound}, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		key = v
 	}

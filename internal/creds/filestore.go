@@ -125,8 +125,7 @@ func DefaultFilePath() (string, error) {
 	return filepath.Join(dir, ServiceName, "credentials.json"), nil
 }
 
-// OpenFile returns a FileStore at the default path.
-func OpenFile() (Store, error) {
+func defaultFileStore() (*FileStore, error) {
 	p, err := DefaultFilePath()
 	if err != nil {
 		return nil, err
