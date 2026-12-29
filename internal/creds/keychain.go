@@ -32,8 +32,6 @@ var (
 // a macOS permission dialog.
 const lockWait = 5 * time.Second
 
-var attrs = []string{KeyClientID, KeyAPIKey}
-
 // Open returns the best available Store for this environment: the OS keychain,
 // or FileStore on systems without one.
 func Open() (Store, error) {
@@ -87,47 +85,31 @@ func moveToKeychain(file *FileStore, keychain Store) bool {
 	return true
 }
 
-// copyAccounts copies the logins and reads each one back.
 func copyAccounts(from, to Store, accounts []string) error {
 	for _, account := range accounts {
-		for _, attr := range attrs {
-			v, err := from.GetFor(account, attr)
-			if errors.Is(err, ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if err := setChecked(to, account, attr, v); err != nil {
-				return err
-			}
+		l, err := from.Login(account)
+		if err != nil {
+			return err
+		}
+		if err := setChecked(to, account, l); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// setChecked reads the value back: macOS lets us overwrite another binary's
+// setChecked reads the login back: macOS lets us overwrite another binary's
 // item, but then not read it.
-func setChecked(s Store, account, attr, value string) error {
-	if err := s.SetFor(account, attr, value); err != nil {
-		return err
+func setChecked(s Store, account string, l Login) error {
+	if err := s.SetLogin(account, l); err != nil {
+		return fmt.Errorf("store credentials: %w", err)
 	}
-	got, err := s.GetFor(account, attr)
+	got, err := s.Login(account)
 	if err != nil {
-		return err
+		return fmt.Errorf("read back stored credentials: %w", err)
 	}
-	if got != value {
-		return fmt.Errorf("%s was not stored correctly", attr)
-	}
-	return nil
-}
-
-func saveTo(s Store, account, clientID, apiKey string) error {
-	if err := setChecked(s, account, KeyClientID, clientID); err != nil {
-		return fmt.Errorf("store client ID: %w", err)
-	}
-	if err := setChecked(s, account, KeyAPIKey, apiKey); err != nil {
-		return fmt.Errorf("store API key: %w", err)
+	if got != l {
+		return errors.New("credentials were not stored correctly")
 	}
 	return nil
 }
@@ -139,7 +121,8 @@ func Save(account, clientID, apiKey string) (Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open credentials store: %w", err)
 	}
-	err = saveTo(store, account, clientID, apiKey)
+	l := Login{ClientID: clientID, APIKey: apiKey}
+	err = setChecked(store, account, l)
 	if err == nil || !fileMovesToKeychain || store.Backend() != SourceKeyring {
 		return store, err
 	}
@@ -147,7 +130,7 @@ func Save(account, clientID, apiKey string) (Store, error) {
 	if fileErr != nil {
 		return nil, err
 	}
-	return file, saveTo(file, account, clientID, apiKey)
+	return file, setChecked(file, account, l)
 }
 
 // Remove deletes an account's stored login.
@@ -156,11 +139,7 @@ func Remove(account string) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, attr := range attrs {
-		errs = append(errs, store.DeleteFor(account, attr))
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := store.DeleteLogin(account); err != nil {
 		if store.Backend() == SourceKeyring {
 			return fmt.Errorf("the keychain refused to delete the login (%w); delete the %q entries yourself, on macOS in the Keychain Access app", err, ServiceName)
 		}
@@ -195,9 +174,7 @@ func ReleaseFromKeychain() (bool, error) {
 	}
 	var errs []error
 	for _, account := range accounts {
-		for _, attr := range attrs {
-			errs = append(errs, store.DeleteFor(account, attr))
-		}
+		errs = append(errs, store.DeleteLogin(account))
 	}
 	return true, errors.Join(errs...)
 }
