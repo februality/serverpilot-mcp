@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/progress"
+	"github.com/mattn/go-isatty"
+
 	"github.com/februality/serverpilot-mcp/internal/clients"
 	"github.com/februality/serverpilot-mcp/internal/config"
 	"github.com/februality/serverpilot-mcp/internal/creds"
@@ -212,6 +214,7 @@ type keyProgress struct {
 	w     io.Writer
 	bar   progress.Model
 	total int
+	live  bool // w is a terminal, where the block can be redrawn
 
 	mu    sync.Mutex
 	cur   int
@@ -223,7 +226,9 @@ type keyProgress struct {
 }
 
 func newKeyProgress(w io.Writer, total int) *keyProgress {
+	f, isFile := w.(*os.File)
 	return &keyProgress{
+		live:  isFile && isatty.IsTerminal(f.Fd()),
 		w:     w,
 		bar:   progress.New(progress.WithDefaultGradient()),
 		total: total,
@@ -233,6 +238,9 @@ func newKeyProgress(w io.Writer, total int) *keyProgress {
 }
 
 func (p *keyProgress) start() {
+	if !p.live {
+		fmt.Fprintln(p.w, "  Registering SSH keys...")
+	}
 	go func() {
 		t := time.NewTicker(100 * time.Millisecond)
 		defer t.Stop()
@@ -258,16 +266,24 @@ func (p *keyProgress) advance() {
 	p.mu.Unlock()
 }
 
-func (p *keyProgress) draw() {
+// clear removes the block drawn last. It moves the cursor up by exactly the
+// three lines that draw prints, then clears to the end of the screen.
+func (p *keyProgress) clear() {
 	if p.drawn {
-		// \033[2F: cursor up 2 lines, column 0. \033[J: clear to end of screen.
-		fmt.Fprint(p.w, "\033[2F\033[J")
+		fmt.Fprint(p.w, "\033[3F\033[J")
 	}
+}
+
+func (p *keyProgress) draw() {
+	if !p.live {
+		return
+	}
+	p.clear()
 	pct := 0.0
 	if p.total > 0 {
 		pct = float64(p.cur) / float64(p.total)
 	}
-	fmt.Fprintf(p.w, "%s Registering SSH keys...\n\n  %s\n",
+	fmt.Fprintf(p.w, "  %s Registering SSH keys...\n\n  %s\n",
 		spinnerFrames[p.frame], p.bar.ViewAs(pct))
 	p.drawn = true
 }
@@ -277,9 +293,7 @@ func (p *keyProgress) finish(msg string) {
 	<-p.done
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.drawn {
-		fmt.Fprint(p.w, "\033[2F\033[J")
-	}
+	p.clear()
 	fmt.Fprintln(p.w, msg)
 }
 
