@@ -15,7 +15,7 @@ import (
 
 const (
 	ServerName    = "serverpilot"
-	ServerVersion = "2.4.0"
+	ServerVersion = "2.4.1"
 )
 
 type Deps struct {

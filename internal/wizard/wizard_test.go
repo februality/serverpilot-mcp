@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/februality/serverpilot-mcp/internal/spapi"
+	mcsh "github.com/februality/serverpilot-mcp/internal/ssh"
 )
 
 func TestBootstrapSSH_CoworkersKeyWithSameNameIsNotMine(t *testing.T) {
@@ -39,6 +40,44 @@ func TestBootstrapSSH_CoworkersKeyWithSameNameIsNotMine(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(writes) != 2 || !strings.HasPrefix(writes[0], "/sshkeys k-") || !strings.HasPrefix(writes[1], "/sysusers/su_1/sshkeys") {
+		t.Errorf("writes = %v\n%s", writes, out.String())
+	}
+}
+
+// Named accounts had their own old default, so the account must reach the lookup.
+func TestBootstrapSSH_RenamesOldDefaultName(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "key")
+	pair, err := mcsh.EnsureKeyPair(keyPath, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, err := pair.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			var body struct{ Name string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			writes = append(writes, r.URL.Path+" "+body.Name)
+			_, _ = w.Write([]byte(`{"data":{}}`))
+			return
+		}
+		if r.URL.Path == "/sysusers" {
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"key_A","name":"claude-mcp-serverpilot-acme","sha256_fingerprint":"` + fp + `"}]}`))
+	}))
+	defer srv.Close()
+	client := spapi.NewClientWithBaseURL("cid", "key", srv.URL)
+	var out bytes.Buffer
+	opts := Options{Unattended: true, Account: "acme", SSHKeyPath: keyPath, SSHKeyName: "me@laptop"}
+	if err := bootstrapSSH(&out, opts, spapi.NewSSHKeysAPI(client), spapi.NewSysUsersAPI(client, spapi.NewTTLCache(60))); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 1 || writes[0] != "/sshkeys/key_A me@laptop" || !strings.Contains(out.String(), `Key "me@laptop" already registered with ServerPilot; renamed`) {
 		t.Errorf("writes = %v\n%s", writes, out.String())
 	}
 }

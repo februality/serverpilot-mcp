@@ -299,15 +299,11 @@ func bootstrapSSH(w io.Writer, opts Options, sshkeys *spapi.SSHKeysAPI, sysusers
 	if err != nil {
 		return err
 	}
-	spKey, created, err := sshkeys.EnsureRegistered(opts.SSHKeyName, pair.PublicKey, fingerprint)
+	spKey, registration, err := sshkeys.EnsureRegistered(opts.SSHKeyName, config.OldSSHKeyNames(opts.Account), pair.PublicKey, fingerprint)
 	if err != nil {
 		return fmt.Errorf("register SSH key: %w", err)
 	}
-	if created {
-		fmt.Fprintf(w, "  ✓ Registered key %q with ServerPilot (%s)\n", spKey.Name, spKey.ID)
-	} else {
-		fmt.Fprintf(w, "  ✓ Key %q already registered with ServerPilot (%s)\n", spKey.Name, spKey.ID)
-	}
+	fmt.Fprintf(w, "  ✓ Key %q %s (%s)\n", spKey.Name, registration, spKey.ID)
 
 	// Assign to all sysusers (skip already-assigned).
 	users, err := sysusers.List()

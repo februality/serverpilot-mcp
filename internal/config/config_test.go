@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIsTrueEnv(t *testing.T) {
 	cases := []struct {
@@ -66,7 +69,7 @@ func TestLoad_ReadOnlyFromEnv(t *testing.T) {
 
 func TestAccountDefaults(t *testing.T) {
 	keyPath, keyName, kh := AccountDefaults("")
-	if keyPath != DefaultSSHKeyPath || keyName != DefaultSSHKeyName || kh != DefaultKnownHostsPath {
+	if keyPath != DefaultSSHKeyPath || keyName != defaultSSHKeyName() || kh != DefaultKnownHostsPath {
 		t.Errorf("legacy: got (%q, %q, %q), want defaults", keyPath, keyName, kh)
 	}
 
@@ -74,7 +77,7 @@ func TestAccountDefaults(t *testing.T) {
 	if keyPath != "~/.ssh/serverpilot-mcp-acme" {
 		t.Errorf("named keyPath = %q", keyPath)
 	}
-	if keyName != "serverpilot-mcp-acme" {
+	if keyName != defaultSSHKeyName() {
 		t.Errorf("named keyName = %q", keyName)
 	}
 	if kh != "~/.ssh/serverpilot-mcp-acme_known_hosts" {
@@ -102,7 +105,7 @@ func TestLoad_SPAccountShiftsSSHDefaults(t *testing.T) {
 	if !contains(cfg.SSHKeyPath, "serverpilot-mcp-acme") {
 		t.Errorf("SSHKeyPath = %q (missing -acme suffix)", cfg.SSHKeyPath)
 	}
-	if cfg.SSHKeyName != "serverpilot-mcp-acme" {
+	if cfg.SSHKeyName != defaultSSHKeyName() {
 		t.Errorf("SSHKeyName = %q", cfg.SSHKeyName)
 	}
 	if !contains(cfg.KnownHostsPath, "serverpilot-mcp-acme_known_hosts") {
@@ -125,8 +128,8 @@ func TestLoad_SPAccountUnsetKeepsLegacyDefaults(t *testing.T) {
 	if cfg.Account != "" {
 		t.Errorf("Account = %q, want \"\"", cfg.Account)
 	}
-	if cfg.SSHKeyName != DefaultSSHKeyName {
-		t.Errorf("SSHKeyName = %q, want %q", cfg.SSHKeyName, DefaultSSHKeyName)
+	if cfg.SSHKeyName != defaultSSHKeyName() {
+		t.Errorf("SSHKeyName = %q, want %q", cfg.SSHKeyName, defaultSSHKeyName())
 	}
 	// Sanity: no -acme leak.
 	if contains(cfg.SSHKeyPath, "-acme") {
@@ -141,4 +144,30 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestSSHKeyNameFor(t *testing.T) {
+	for _, tc := range []struct{ user, host, want string }{
+		{"andrew", "Studio.local", "serverpilot-mcp-andrew@Studio"},
+		{`CORP\jane.doe`, "DESKTOP-1AB", "serverpilot-mcp-jane.doe@DESKTOP-1AB"},
+		{"jane doe", `Jane's "Mac"`, "serverpilot-mcp-janedoe@JanesMac"},
+		{"", "web1", "serverpilot-mcp-web1"},
+		{"andrew", "", "serverpilot-mcp-andrew"},
+		{"\u0430\u043d\u0434\u0440\u0435\u0439", "Studio", "serverpilot-mcp-Studio"},
+		{"", "", "serverpilot-mcp"},
+		{"andrew", strings.Repeat("h", 60), "serverpilot-mcp-andrew@" + strings.Repeat("h", 27)},
+	} {
+		if got := sshKeyNameFor(tc.user, tc.host); got != tc.want || len(got) > 50 {
+			t.Errorf("sshKeyNameFor(%q, %q) = %q (%d), want %q", tc.user, tc.host, got, len(got), tc.want)
+		}
+	}
+}
+
+func TestOldSSHKeyNames(t *testing.T) {
+	if got := strings.Join(OldSSHKeyNames(""), ","); got != "serverpilot-mcp,claude-mcp-serverpilot" {
+		t.Errorf("unnamed: %s", got)
+	}
+	if got := strings.Join(OldSSHKeyNames("acme"), ","); got != "serverpilot-mcp-acme,claude-mcp-serverpilot-acme" {
+		t.Errorf("acme: %s", got)
+	}
 }
