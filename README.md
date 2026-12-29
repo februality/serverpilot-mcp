@@ -23,7 +23,7 @@ irm https://raw.githubusercontent.com/februality/serverpilot-mcp/main/install.ps
 After the installer downloads the binary, it launches a setup wizard. Step through it:
 
 1. **Paste your Client ID** when prompted, then **paste your API Key** (input is hidden). The wizard verifies them against the ServerPilot API and prints a server / app count on success. It stores them in your OS keychain (or a `0600` file on headless Linux). If you want to bypass the keychain, hit Ctrl+C and re-run with `SERVERPILOT_CLIENT_ID=... SERVERPILOT_API_KEY=... serverpilot-mcp setup`.
-2. **Confirm SSH key assignment** (default: Yes). The wizard generates an Ed25519 key at `~/.ssh/serverpilot-mcp`, registers it with ServerPilot, and assigns it to every sysuser on your account. Re-running the wizard later is safe — already-assigned users are skipped. Coworkers can share one ServerPilot account: each computer registers its own key.
+2. **Confirm SSH key assignment** (default: Yes). The wizard generates an Ed25519 key at `~/.ssh/serverpilot-mcp`, registers it with ServerPilot, and assigns it to every sysuser on your account. Re-running the wizard later is safe — already-assigned users are skipped. Coworkers can share one ServerPilot account: each computer registers its own key, named after its user and computer (e.g. `serverpilot-mcp-andrew@studio`), so you can see in ServerPilot whose key is whose.
 3. **Pick which AI tools to patch** from the multi-select list. Detected tools are pre-checked; press space to toggle, enter to confirm. Skip anything you don't want touched.
 4. **Restart your AI tool** (quit and relaunch Claude Code, Cursor, etc.). The 25 tools listed below are now available.
 5. **Verify** with `serverpilot-mcp doctor` — checks credentials, hits the API, tries a real SSH login on up to three servers, and inspects each patched client config.
@@ -307,7 +307,7 @@ Environment variables (all optional except credentials):
 | `SERVERPILOT_CLIENT_ID` | — | ServerPilot API client ID (overrides keychain) |
 | `SERVERPILOT_API_KEY` | — | ServerPilot API key (overrides keychain) |
 | `SP_SSH_KEY_PATH` | `~/.ssh/serverpilot-mcp` | SSH private key path |
-| `SP_SSH_KEY_NAME` | `serverpilot-mcp` | Name for a newly registered key. If another key already has it, part of the fingerprint is appended. Keys registered under an older name keep working |
+| `SP_SSH_KEY_NAME` | `serverpilot-mcp-<user>@<computer>` | Name the key is registered under in ServerPilot. If another key already has it, part of the fingerprint is appended. Setup also renames this computer's key if it still has the old default name; a name you chose yourself is kept |
 | `SP_KNOWN_HOSTS_PATH` | `~/.ssh/serverpilot-mcp_known_hosts` | TOFU host-key file (separate from your personal `~/.ssh/known_hosts`) |
 | `SP_CACHE_TTL_SECONDS` | `300` | API response cache TTL |
 | `SP_SSH_TIMEOUT_MS` | `30000` | SSH connection timeout |

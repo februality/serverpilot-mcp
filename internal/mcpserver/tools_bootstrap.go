@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/februality/serverpilot-mcp/internal/config"
 	"github.com/februality/serverpilot-mcp/internal/spapi"
 	mcsh "github.com/februality/serverpilot-mcp/internal/ssh"
 )
@@ -195,15 +196,11 @@ func handleSSHSetup(d *Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return errResult(err)
 		}
-		spKey, created, err := d.SSHKeys.EnsureRegistered(d.Cfg.SSHKeyName, pair.PublicKey, fingerprint)
+		spKey, registration, err := d.SSHKeys.EnsureRegistered(d.Cfg.SSHKeyName, config.OldSSHKeyNames(d.Cfg.Account), pair.PublicKey, fingerprint)
 		if err != nil {
 			return errResult(err)
 		}
-		if created {
-			steps = append(steps, fmt.Sprintf(`Key "%s" registered with ServerPilot (ID: %s)`, spKey.Name, spKey.ID))
-		} else {
-			steps = append(steps, fmt.Sprintf(`Key "%s" already registered with ServerPilot (ID: %s)`, spKey.Name, spKey.ID))
-		}
+		steps = append(steps, fmt.Sprintf(`Key "%s" %s (ID: %s)`, spKey.Name, registration, spKey.ID))
 
 		// Step 3: assign to sysusers.
 		has, lookupErrs := keyAssignments(d, targets, spKey.ID)

@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,7 +39,6 @@ type Config struct {
 
 const (
 	DefaultSSHKeyPath        = "~/.ssh/serverpilot-mcp"
-	DefaultSSHKeyName        = "serverpilot-mcp"
 	DefaultKnownHostsPath    = "~/.ssh/serverpilot-mcp_known_hosts"
 	DefaultCacheTTLSec       = 300
 	DefaultSSHTimeout        = 30000
@@ -51,17 +51,72 @@ const (
 // detect this and print a "run `serverpilot-mcp setup`" message.
 var ErrNoCredentials = errors.New("no ServerPilot credentials configured")
 
-// AccountDefaults returns the per-account SSH key path, key name, and
-// known_hosts path. For the legacy unnamed account it returns the
-// pre-multi-account defaults unchanged.
+// AccountDefaults returns the per-account SSH key path and known_hosts path
+// (for the legacy unnamed account, the pre-multi-account paths unchanged), and
+// the name to register the key under. That name is the same for every account:
+// it tells the people sharing a ServerPilot account whose key it is.
 func AccountDefaults(account string) (sshKeyPath, sshKeyName, knownHostsPath string) {
 	if account == creds.LegacyAccount {
-		return DefaultSSHKeyPath, DefaultSSHKeyName, DefaultKnownHostsPath
+		return DefaultSSHKeyPath, defaultSSHKeyName(), DefaultKnownHostsPath
 	}
 	suffix := "-" + account
 	return DefaultSSHKeyPath + suffix,
-		DefaultSSHKeyName + suffix,
+		defaultSSHKeyName(),
 		"~/.ssh/serverpilot-mcp" + suffix + "_known_hosts"
+}
+
+const (
+	sshKeyNamePrefix = "serverpilot-mcp"
+	// maxSSHKeyNameLen is ServerPilot's limit on SSH key names.
+	maxSSHKeyNameLen = 50
+)
+
+// OldSSHKeyNames returns the names earlier versions registered this account's
+// key under. They were the same on every computer.
+func OldSSHKeyNames(account string) []string {
+	suffix := ""
+	if account != creds.LegacyAccount {
+		suffix = "-" + account
+	}
+	return []string{sshKeyNamePrefix + suffix, "claude-mcp-serverpilot" + suffix}
+}
+
+// defaultSSHKeyName identifies the person and computer the key belongs to,
+// e.g. "serverpilot-mcp-andrew@studio".
+func defaultSSHKeyName() string {
+	var username string
+	if u, err := user.Current(); err == nil {
+		username = u.Username
+	}
+	host, _ := os.Hostname()
+	return sshKeyNameFor(username, host)
+}
+
+func sshKeyNameFor(username, host string) string {
+	// Windows reports DOMAIN\user.
+	username = keyNameChars(username[strings.LastIndex(username, `\`)+1:])
+	host, _, _ = strings.Cut(host, ".")
+	host = keyNameChars(host)
+
+	name := sshKeyNamePrefix
+	switch {
+	case username != "" && host != "":
+		name += "-" + username + "@" + host
+	case username+host != "":
+		name += "-" + username + host
+	}
+	return name[:min(len(name), maxSSHKeyNameLen)]
+}
+
+// keyNameChars drops everything but ASCII letters, digits and "._-".
+// ServerPilot rejects some punctuation in key names.
+func keyNameChars(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-", r) {
+			return r
+		}
+		return -1
+	}, s)
 }
 
 // Load resolves all configuration. Credentials come from env > keychain >
