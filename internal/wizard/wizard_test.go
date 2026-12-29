@@ -3,11 +3,14 @@ package wizard
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -103,5 +106,69 @@ func TestPrintSummary_VerifyCommandWorksAsPrinted(t *testing.T) {
 	t.Setenv("PATH", dir)
 	if s := summary(); !strings.Contains(s, "Verify with:  serverpilot-mcp doctor") || strings.Contains(s, "export PATH") {
 		t.Errorf("on PATH:\n%s", s)
+	}
+}
+
+// screen replays the output like a terminal and returns its non-empty lines.
+func screen(t *testing.T, out string) []string {
+	t.Helper()
+	lines, row := []string{""}, 0
+	for i := 0; i < len(out); i++ {
+		switch {
+		case out[i] == '\n':
+			if row++; row == len(lines) {
+				lines = append(lines, "")
+			}
+		case strings.HasPrefix(out[i:], "\033["):
+			end := i + 2 + strings.IndexFunc(out[i+2:], func(r rune) bool { return r >= '@' && r <= '~' })
+			switch out[end] {
+			case 'F':
+				n, err := strconv.Atoi(out[i+2 : end])
+				if err != nil {
+					t.Fatal(err)
+				}
+				row = max(0, row-n)
+			case 'J':
+				lines = append(lines[:row:row], "")
+			case 'm': // color
+			default:
+				t.Fatalf("unexpected escape sequence %q", out[i:end+1])
+			}
+			i = end
+		default:
+			lines[row] += out[i : i+1]
+		}
+	}
+	return slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" })
+}
+
+func TestKeyProgress_RedrawsInPlace(t *testing.T) {
+	var out bytes.Buffer
+	fmt.Fprintln(&out, "before")
+	p := newKeyProgress(&out, 5)
+	p.live = true
+	for range 5 {
+		p.advance()
+	}
+	if got := screen(t, out.String()); len(got) != 3 || got[0] != "before" || !strings.HasPrefix(got[1], "  "+spinnerFrames[0]+" Registering SSH keys...") || !strings.Contains(got[2], "100%") {
+		t.Errorf("while running:\n%s", strings.Join(got, "\n"))
+	}
+	p.start()
+	p.finish("done")
+	if got := screen(t, out.String()); !slices.Equal(got, []string{"before", "done"}) {
+		t.Errorf("afterwards:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// Logs and pipes cannot redraw, so every frame would be a new line.
+func TestKeyProgress_NoAnimationOutsideATerminal(t *testing.T) {
+	var out bytes.Buffer
+	p := newKeyProgress(&out, 2)
+	p.start()
+	p.advance()
+	p.advance()
+	p.finish("done")
+	if out.String() != "  Registering SSH keys...\ndone\n" {
+		t.Errorf("got %q", out.String())
 	}
 }
