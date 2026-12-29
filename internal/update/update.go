@@ -53,6 +53,9 @@ type Updater struct {
 	// SourceBuild is true for binaries not built by the release workflow.
 	// They are never offered an update: replacing one would discard local work.
 	SourceBuild bool
+	// BeforeReplace, if set, runs once the new version is verified, right
+	// before it replaces the installed one.
+	BeforeReplace func()
 
 	latestURL, downloadURL string
 	statePath              string // "" if there is no user cache directory
@@ -258,6 +261,9 @@ func (u *Updater) Install(ctx context.Context, version, path string) error {
 	}
 	if got != version {
 		return fmt.Errorf("the downloaded binary reports version %q, expected %s", got, version)
+	}
+	if u.BeforeReplace != nil {
+		u.BeforeReplace()
 	}
 	return replaceFile(tmp.Name(), path)
 }

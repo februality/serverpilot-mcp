@@ -33,6 +33,13 @@ jobs:
       - name: build
         run: go build -o serverpilot-mcp ./cmd/serverpilot-mcp
 
+      - name: release build
+        if: matrix.os == 'macos-latest'
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: latest
+          args: build --snapshot --clean
+
   lint:
     name: lint
     runs-on: ubuntu-latest

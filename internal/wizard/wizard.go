@@ -182,15 +182,9 @@ func nonEmpty(label string) func(string) error {
 }
 
 func storeCreds(w io.Writer, account, clientID, apiKey string) error {
-	store, err := creds.Open()
+	store, err := creds.Save(account, clientID, apiKey)
 	if err != nil {
-		return fmt.Errorf("open credentials store: %w", err)
-	}
-	if err := store.SetFor(account, creds.KeyClientID, clientID); err != nil {
-		return fmt.Errorf("store client ID: %w", err)
-	}
-	if err := store.SetFor(account, creds.KeyAPIKey, apiKey); err != nil {
-		return fmt.Errorf("store API key: %w", err)
+		return err
 	}
 	switch store.Backend() {
 	case creds.SourceKeyring:
@@ -198,6 +192,9 @@ func storeCreds(w io.Writer, account, clientID, apiKey string) error {
 	case creds.SourceFile:
 		if fs, ok := store.(*creds.FileStore); ok {
 			fmt.Fprintf(w, "  ✓ Stored credentials at %s (mode 0600)\n", fs.Path())
+			if runtime.GOOS == "darwin" {
+				fmt.Fprintln(w, "    The macOS Keychain did not accept them. They move there once it does.")
+			}
 		} else {
 			fmt.Fprintln(w, "  ✓ Stored credentials in file fallback")
 		}

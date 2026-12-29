@@ -38,6 +38,7 @@ type accountStatus struct {
 type credStatus struct {
 	Configured bool         `json:"configured"`
 	Source     creds.Source `json:"source"`
+	Error      string       `json:"error,omitempty"`
 }
 
 type sshKeyStatus struct {
@@ -136,6 +137,8 @@ func buildAccountStatus(account string) accountStatus {
 			Configured: r.Source != creds.SourceNotFound,
 			Source:     r.Source,
 		}
+	} else {
+		as.Credentials.Error = err.Error()
 	}
 	keyPath, keyName, _ := config.AccountDefaults(account)
 	expanded, _ := config.ExpandHome(keyPath)
@@ -175,6 +178,8 @@ func printStatusHuman(s statusOutput) {
 
 		if a.Credentials.Configured {
 			fmt.Printf("  Credentials  ✓ (source: %s)\n", a.Credentials.Source)
+		} else if a.Credentials.Error != "" {
+			fmt.Printf("  Credentials  ✗ %s\n", a.Credentials.Error)
 		} else {
 			cmd := "  Credentials  ✗ Not configured. Run: serverpilot-mcp setup"
 			if a.Name != "" {

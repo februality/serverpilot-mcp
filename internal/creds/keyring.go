@@ -2,6 +2,7 @@ package creds
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -42,6 +43,10 @@ func (k *keyringStore) Get(key string) (string, error) {
 	item, err := k.r.Get(key)
 	if err != nil {
 		if errors.Is(err, keyring.ErrKeyNotFound) {
+			// The macOS backend says "not found" for every failed read.
+			if keys, err := k.r.Keys(); err == nil && slices.Contains(keys, key) {
+				return "", ErrAccessDenied
+			}
 			return "", ErrNotFound
 		}
 		return "", err

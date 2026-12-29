@@ -6,14 +6,14 @@ before:
     - go mod tidy
 
 builds:
-  - id: serverpilot-mcp
+  - &build
+    id: serverpilot-mcp
     main: ./cmd/serverpilot-mcp
     binary: serverpilot-mcp
     env:
       - CGO_ENABLED=0
     goos:
       - linux
-      - darwin
       - windows
     goarch:
       - amd64
@@ -25,6 +25,19 @@ builds:
       - -X github.com/februality/serverpilot-mcp/internal/cli.Version={{ .Version }}
       - -X github.com/februality/serverpilot-mcp/internal/cli.Commit={{ .ShortCommit }}
       - -X github.com/februality/serverpilot-mcp/internal/cli.Date={{ .CommitDate }}
+
+  # Keychain access needs cgo, so releases are built on macOS. Without cgo the
+  # build still succeeds but silently stores credentials in a plain file.
+  - <<: *build
+    id: serverpilot-mcp-darwin
+    env:
+      - CGO_ENABLED=1
+      - MACOSX_DEPLOYMENT_TARGET=13.0 # what current Go supports
+    goos:
+      - darwin
+    hooks:
+      post:
+        - cmd: sh -c 'go version -m "{{ .Path }}" | grep -q CGO_ENABLED=1'
 
 archives:
   - id: default

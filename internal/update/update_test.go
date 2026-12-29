@@ -125,8 +125,13 @@ func TestInstall(t *testing.T) {
 			if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
 				t.Fatal(err)
 			}
+			called := ""
+			u.BeforeReplace = func() { b, _ := os.ReadFile(target); called += string(b) }
 			err := u.Install(context.Background(), "2.4.0", target)
 			want := "new binary"
+			if wantCalled := map[bool]string{true: "old binary"}[tc.wantErr == ""]; called != wantCalled {
+				t.Errorf("BeforeReplace saw %q, want %q", called, wantCalled)
+			}
 			if tc.wantErr != "" {
 				want = "old binary"
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {

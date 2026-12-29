@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/februality/serverpilot-mcp/internal/creds"
 	"github.com/februality/serverpilot-mcp/internal/update"
 	"github.com/februality/serverpilot-mcp/internal/wizard"
 )
@@ -64,12 +66,36 @@ func runUpdate(ctx context.Context, u *update.Updater, checkOnly bool) error {
 		return err
 	}
 	fmt.Printf("Updating serverpilot-mcp %s → %s…\n", u.Current, latest)
-	if err := u.Install(ctx, latest, exe); err != nil {
+	takeOver := func(string) {}
+	u.BeforeReplace = func() { takeOver = releaseCredentials() }
+	err = u.Install(ctx, latest, exe)
+	takeOver(exe)
+	if err != nil {
 		return fmt.Errorf("update failed, %s is still installed: %w", u.Current, err)
 	}
 	fmt.Printf("✓ Updated %s\n", exe)
 	fmt.Println("Restart your AI tools (Claude Code, Codex, Cursor, …) to load the new version.")
 	return nil
+}
+
+// releaseCredentials lets the new version use the stored logins without macOS
+// asking for permission (see creds.ReleaseFromKeychain). takeOver must be
+// called once the binary has been replaced, or the update has failed.
+func releaseCredentials() (takeOver func(exe string)) {
+	released, err := creds.ReleaseFromKeychain()
+	return func(exe string) {
+		if err != nil {
+			fmt.Println("  macOS may now ask whether serverpilot-mcp may use its saved login. Choose Always Allow.")
+		}
+		if !released {
+			return
+		}
+		// Any command that opens the credentials store takes them over. If
+		// this fails, the next start does it.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = exec.CommandContext(ctx, exe, "accounts", "list").Run()
+	}
 }
 
 // printUpdateLine tells a person at the terminal about a newer release.

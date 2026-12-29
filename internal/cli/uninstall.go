@@ -93,12 +93,9 @@ func NewUninstall() *cobra.Command {
 			}
 
 			if removeCreds {
-				store, err := creds.Open()
-				if err != nil {
+				if err := creds.Remove(account); err != nil {
 					return err
 				}
-				_ = store.DeleteFor(account, creds.KeyClientID)
-				_ = store.DeleteFor(account, creds.KeyAPIKey)
 				fmt.Printf("  ✓ Removed stored credentials for %s\n", accountLabel(account))
 			}
 
