@@ -152,3 +152,61 @@ command = "/y"
 		t.Error("other table removed")
 	}
 }
+
+// A config that already contains exactly the entry we would write is a
+// no-op, however it is formatted: re-running setup must not rewrite the
+// file (and strip its comments) just to say the same thing. The JSON
+// patcher already behaves this way (TestJSONPatch_NoChangeIfIdentical).
+func TestTOMLPatch_NoChangeIfIdentical(t *testing.T) {
+	p, path := newTOMLPatcherFor(t)
+	existing := "# my codex config\n" +
+		"model = \"claude-sonnet-4-6\" # keep this comment\n\n" +
+		"[mcp_servers.serverpilot]\n" +
+		"args    = [ \"serve\" ]\n" +
+		"command = \"" + binPath + "\"\n"
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, diff, err := p.patch(newTOMLEntry(binPath, nil), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Errorf("dry-run reported a change for an identical entry, diff:\n%s", diff)
+	}
+
+	changed, _, err = p.patch(newTOMLEntry(binPath, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Error("expected no change on identical re-patch")
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != existing {
+		t.Errorf("file rewritten despite no change:\nbefore:\n%s\nafter:\n%s", existing, b)
+	}
+
+	// Same for an entry carrying an env sub-table.
+	p, path = newTOMLPatcherFor(t)
+	existing = "[mcp_servers.serverpilot]\n" +
+		"command = \"" + binPath + "\"\n" +
+		"args = [\"serve\"]\n\n" +
+		"[mcp_servers.serverpilot.env]\n" +
+		"SP_READ_ONLY = \"1\" # read-only install\n"
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed, _, err = p.patch(newTOMLEntry(binPath, map[string]string{"SP_READ_ONLY": "1"}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Error("expected no change on identical re-patch with env")
+	}
+	b, _ = os.ReadFile(path)
+	if string(b) != existing {
+		t.Errorf("file with env rewritten despite no change:\nbefore:\n%s\nafter:\n%s", existing, b)
+	}
+}
