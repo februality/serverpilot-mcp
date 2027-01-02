@@ -15,8 +15,9 @@ var ErrMalformedTOML = errors.New("existing TOML config is malformed; refusing t
 // tomlPatcher patches a TOML config at a specific top-level table path.
 //
 // Caveat: pelletier/go-toml/v2 does not preserve comments or original
-// formatting on round-trip. Documented in the README; users running setup
-// will lose comments in ~/.codex/config.toml. Acceptable for v1.
+// formatting on round-trip, so a patch that changes the entry rewrites
+// ~/.codex/config.toml without its comments. A patch that would not change
+// the entry is detected before writing and leaves the file untouched.
 type tomlPatcher struct {
 	configPath string
 	tablePath  []string // e.g. ["mcp_servers", "serverpilot"]
@@ -35,6 +36,17 @@ func (p tomlPatcher) patch(entry any, dryRun bool) (bool, string, error) {
 		}
 	}
 
+	// Normalize the existing config through the same marshal used for the
+	// result, so a no-op patch detects "unchanged" even when the user file
+	// used different formatting (comments, quoting, key order) — matching
+	// the JSON patcher. Comparing against the raw bytes instead would
+	// rewrite (and strip comments from) a config that already contains
+	// exactly the entry being written.
+	normalized, err := toml.Marshal(root)
+	if err != nil {
+		return false, "", err
+	}
+
 	setNested(root, p.tablePath, entry)
 
 	updated, err := toml.Marshal(root)
@@ -42,7 +54,7 @@ func (p tomlPatcher) patch(entry any, dryRun bool) (bool, string, error) {
 		return false, "", err
 	}
 
-	if bytes.Equal(bytes.TrimSpace(original), bytes.TrimSpace(updated)) {
+	if bytes.Equal(bytes.TrimSpace(normalized), bytes.TrimSpace(updated)) {
 		return false, "", nil
 	}
 	if dryRun {
